@@ -1,0 +1,194 @@
+/// Button state for alerts and confirmation dialogs.
+///
+/// Maps to Swift's `ButtonState<Action>`. The `id` field is ignored in equality/hash
+/// comparisons, matching upstream behavior.
+use std::hash::{Hash, Hasher};
+use uuid::Uuid;
+use crate::text_state::TextState;
+
+/// The role of a button in an alert or confirmation dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ButtonRole {
+    /// A cancel button that dismisses the alert.
+    Cancel,
+    /// A destructive button that performs an irreversible action.
+    Destructive,
+}
+
+/// An action that can be sent from a button.
+#[derive(Debug, Clone)]
+pub enum ButtonStateAction<Action> {
+    /// Send an optional action, with no animation info (Rust doesn't need animation).
+    Send(Option<Action>),
+}
+
+impl<Action> ButtonStateAction<Action> {
+    /// Extract a reference to the inner action, if present.
+    pub fn action(&self) -> Option<&Action> {
+        match self {
+            ButtonStateAction::Send(action) => action.as_ref(),
+        }
+    }
+
+    /// Transform the action type.
+    pub fn map<B>(self, f: impl FnOnce(Action) -> B) -> ButtonStateAction<B> {
+        match self {
+            ButtonStateAction::Send(action) => ButtonStateAction::Send(action.map(f)),
+        }
+    }
+}
+
+impl<Action: PartialEq> PartialEq for ButtonStateAction<Action> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (ButtonStateAction::Send(a), ButtonStateAction::Send(b)) => a == b,
+        }
+    }
+}
+
+impl<Action: Eq> Eq for ButtonStateAction<Action> {}
+
+impl<Action: Hash> Hash for ButtonStateAction<Action> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            ButtonStateAction::Send(action) => action.hash(state),
+        }
+    }
+}
+
+/// A data type describing a button in an alert or confirmation dialog.
+///
+/// The `id` is a unique identifier for the button instance, but is **ignored**
+/// in equality and hash comparisons (matching Swift upstream behavior).
+#[derive(Debug, Clone)]
+pub struct ButtonState<Action> {
+    /// Unique identifier (ignored in equality/hash).
+    pub id: Uuid,
+    /// The action to send when tapped.
+    pub action: ButtonStateAction<Action>,
+    /// The button label.
+    pub label: TextState,
+    /// The button role (cancel, destructive, or none).
+    pub role: Option<ButtonRole>,
+}
+
+impl<Action> ButtonState<Action> {
+    /// Create a new button state.
+    pub fn new(
+        role: Option<ButtonRole>,
+        action: ButtonStateAction<Action>,
+        label: TextState,
+    ) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            action,
+            label,
+            role,
+        }
+    }
+
+    /// Convenience: create a button that sends an action.
+    pub fn send(role: Option<ButtonRole>, action: Option<Action>, label: TextState) -> Self {
+        Self::new(role, ButtonStateAction::Send(action), label)
+    }
+
+    /// Access the action via a callback.
+    pub fn with_action(&self, perform: impl FnOnce(Option<&Action>)) {
+        perform(self.action.action());
+    }
+
+    /// Transform the action type.
+    pub fn map<B>(self, f: impl FnOnce(Action) -> B) -> ButtonState<B> {
+        ButtonState {
+            id: self.id,
+            action: self.action.map(f),
+            label: self.label,
+            role: self.role,
+        }
+    }
+}
+
+/// Equality ignores `id`, matching Swift upstream.
+impl<Action: PartialEq> PartialEq for ButtonState<Action> {
+    fn eq(&self, other: &Self) -> bool {
+        self.action == other.action && self.label == other.label && self.role == other.role
+    }
+}
+
+impl<Action: Eq> Eq for ButtonState<Action> {}
+
+/// Hash ignores `id`, matching Swift upstream.
+impl<Action: Hash> Hash for ButtonState<Action> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.action.hash(state);
+        self.label.hash(state);
+        self.role.hash(state);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // === Tests ported from Swift: ButtonStateTests.swift ===
+    // Note: testAsyncAnimationWarning is Swift-specific (async + animation).
+    // We don't port it directly but test the sync withAction path.
+
+    #[test]
+    fn test_button_state_basics() {
+        let button = ButtonState::send(
+            Some(ButtonRole::Destructive),
+            Some(42),
+            TextState::new("Delete"),
+        );
+        assert_eq!(button.role, Some(ButtonRole::Destructive));
+        assert_eq!(button.label, TextState::new("Delete"));
+        button.with_action(|action| {
+            assert_eq!(action, Some(&42));
+        });
+    }
+
+    #[test]
+    fn test_button_state_no_action() {
+        let button: ButtonState<i32> = ButtonState::send(
+            Some(ButtonRole::Cancel),
+            None,
+            TextState::new("Cancel"),
+        );
+        button.with_action(|action| {
+            assert!(action.is_none());
+        });
+    }
+
+    #[test]
+    fn test_button_state_equality_ignores_id() {
+        let a = ButtonState::send(None, Some(1), TextState::new("OK"));
+        let b = ButtonState::send(None, Some(1), TextState::new("OK"));
+        // Different UUIDs, but equal because id is ignored
+        assert_ne!(a.id, b.id);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn test_button_state_map() {
+        let button = ButtonState::send(None, Some(42_i32), TextState::new("Go"));
+        let mapped = button.map(|n| n.to_string());
+        mapped.with_action(|action| {
+            assert_eq!(action, Some(&"42".to_string()));
+        });
+    }
+
+    #[test]
+    fn test_button_state_action_map() {
+        let action = ButtonStateAction::Send(Some(10_i32));
+        let mapped = action.map(|n| n * 2);
+        assert_eq!(mapped.action(), Some(&20));
+    }
+
+    #[test]
+    fn test_button_state_action_none_map() {
+        let action: ButtonStateAction<i32> = ButtonStateAction::Send(None);
+        let mapped = action.map(|n| n * 2);
+        assert!(mapped.action().is_none());
+    }
+}

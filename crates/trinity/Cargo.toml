@@ -1,0 +1,10 @@
+[package]
+name = "trinity"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pre-commit tool that keeps docs, tests, and source code in sync"
+
+[[bin]]
+name = "trinity"
+path = "src/main.rs"
