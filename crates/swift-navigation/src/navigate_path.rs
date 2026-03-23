@@ -1,3 +1,36 @@
+//! ┌──────────────────────────────────────────────────┐
+//! │  NAVIGATE PATH                                    │
+//! │  Type-erased navigation stack with serde          │
+//! ├──────────────────────────────────────────────────┤
+//! │                                                   │
+//! │   UINavigationPath                                │
+//! │   ┌──────────────────────────────┐               │
+//! │   │ elements: Vec<PathElement>   │               │
+//! │   │  ├─ Codable { type, json }   │               │
+//! │   │  └─ Opaque(Box<dyn Any>)     │               │
+//! │   └──────────┬───────────────────┘               │
+//! │              │ .codable()                         │
+//! │              ▼                                    │
+//! │   CodableRepresentation ──► JSON ──► restore     │
+//! │              │                         │          │
+//! │              └──── Registry.decode() ──┘          │
+//! │                                                   │
+//! ├──────────────────────────────────────────────────┤
+//! │  WHY: Navigation stacks need heterogeneous,       │
+//! │  serializable paths for state restoration.        │
+//! │  ALTERNATIVES: Vec<enum> (not extensible),        │
+//! │  erased-serde (heavyweight dependency).           │
+//! │  TESTED BY: #[cfg(test)] mod tests (inline)       │
+//! │  EDGE CASES: Opaque elements block codable();     │
+//! │  remove_last panics if k > count; custom types    │
+//! │  require registry registration before decode.     │
+//! │                                                   │
+//! │  CHANGELOG:                                       │
+//! │  • v0.1.0 — Initial port from UINavigationPath    │
+//! │                                                   │
+//! │  HISTORY: git log --oneline -- src/navigate_path.rs│
+//! └──────────────────────────────────────────────────┘
+
 /// Type-erased navigation stack path with serde support.
 ///
 /// Maps to Swift's `UINavigationPath`. Supports both type-erased `dyn Any` elements

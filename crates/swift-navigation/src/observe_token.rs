@@ -1,3 +1,35 @@
+//! ┌──────────────────────────────────────────────────┐
+//! │  OBSERVE TOKEN                                    │
+//! │  RAII cancellation token for observations         │
+//! ├──────────────────────────────────────────────────┤
+//! │                                                   │
+//! │   ObserveToken                                    │
+//! │   ┌──────────────────────────────┐               │
+//! │   │ cancelled: AtomicBool        │               │
+//! │   │ on_cancel: Mutex<Option<Fn>> │               │
+//! │   └──────────┬───────────────────┘               │
+//! │              │                                    │
+//! │   .cancel()  │  Drop                              │
+//! │       │      │    │                               │
+//! │       └──────┴────┘                               │
+//! │              ▼                                    │
+//! │   on_cancel fires ONCE (at-most-once guarantee)   │
+//! │                                                   │
+//! ├──────────────────────────────────────────────────┤
+//! │  WHY: Observations need deterministic cleanup.    │
+//! │  Drop-based cancellation matches Swift's deinit.  │
+//! │  ALTERNATIVES: Manual unsubscribe (error-prone),  │
+//! │  Arc<AtomicBool> flag (no cleanup action).        │
+//! │  TESTED BY: #[cfg(test)] mod tests (inline)       │
+//! │  EDGE CASES: cancel() is idempotent; empty token  │
+//! │  has no closure; store_in extends lifetime.        │
+//! │                                                   │
+//! │  CHANGELOG:                                       │
+//! │  • v0.1.0 — Initial port from Swift ObserveToken  │
+//! │                                                   │
+//! │  HISTORY: git log --oneline -- src/observe_token.rs│
+//! └──────────────────────────────────────────────────┘
+
 /// A cancellation token for observations.
 ///
 /// When dropped, the token cancels the observation. The cancel closure fires at most once.

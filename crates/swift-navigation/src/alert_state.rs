@@ -1,3 +1,33 @@
+//! ┌──────────────────────────────────────────────────┐
+//! │  ALERT STATE                                      │
+//! │  Data-driven alert presentation state             │
+//! ├──────────────────────────────────────────────────┤
+//! │                                                   │
+//! │   AlertState<Action>                              │
+//! │   ┌────────────────────────────────┐             │
+//! │   │ title:   TextState             │             │
+//! │   │ message: Option<TextState>     │             │
+//! │   │ buttons: Vec<ButtonState<Act>> │             │
+//! │   └────────────────┬───────────────┘             │
+//! │                    │ .map(f)                      │
+//! │                    ▼                              │
+//! │   AlertState<ParentAction>                        │
+//! │                                                   │
+//! ├──────────────────────────────────────────────────┤
+//! │  WHY: Separates alert description from            │
+//! │  presentation. State is testable without UI.      │
+//! │  ALTERNATIVES: Callback-based alerts (untestable),│
+//! │  raw strings (no action mapping).                 │
+//! │  TESTED BY: #[cfg(test)] mod tests (inline)       │
+//! │  EDGE CASES: id ignored in Eq/Hash; empty buttons │
+//! │  vec is valid; map transforms all button actions.  │
+//! │                                                   │
+//! │  CHANGELOG:                                       │
+//! │  • v0.1.0 — Initial port from Swift AlertState    │
+//! │                                                   │
+//! │  HISTORY: git log --oneline -- src/alert_state.rs │
+//! └──────────────────────────────────────────────────┘
+
 /// Alert state for describing alerts to show to the user.
 ///
 /// Maps to Swift's `AlertState<Action>`. Equality ignores `id`.

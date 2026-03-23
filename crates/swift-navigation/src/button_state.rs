@@ -1,3 +1,34 @@
+//! ┌──────────────────────────────────────────────────┐
+//! │  BUTTON STATE                                     │
+//! │  Data type for alert/dialog action buttons        │
+//! ├──────────────────────────────────────────────────┤
+//! │                                                   │
+//! │   ButtonState<Action>                             │
+//! │   ┌─────────────────────────────┐                │
+//! │   │ id: Uuid  (ignored in ==)   │                │
+//! │   │ action: Send(Option<Act>)   │                │
+//! │   │ label:  TextState           │                │
+//! │   │ role:   Cancel|Destructive  │                │
+//! │   └─────────────┬───────────────┘                │
+//! │                 │ .map(f)                         │
+//! │                 ▼                                 │
+//! │   ButtonState<MappedAction>                       │
+//! │                                                   │
+//! ├──────────────────────────────────────────────────┤
+//! │  WHY: Buttons carry actions generically so alerts │
+//! │  and dialogs can map actions through reducers.    │
+//! │  ALTERNATIVES: Closures (not Eq/Hash), enums     │
+//! │  (less generic).                                  │
+//! │  TESTED BY: #[cfg(test)] mod tests (inline)       │
+//! │  EDGE CASES: id is UUID but ignored in Eq/Hash;  │
+//! │  map transforms action type, preserves label.     │
+//! │                                                   │
+//! │  CHANGELOG:                                       │
+//! │  • v0.1.0 — Initial port from Swift ButtonState   │
+//! │                                                   │
+//! │  HISTORY: git log --oneline -- src/button_state.rs│
+//! └──────────────────────────────────────────────────┘
+
 /// Button state for alerts and confirmation dialogs.
 ///
 /// Maps to Swift's `ButtonState<Action>`. The `id` field is ignored in equality/hash

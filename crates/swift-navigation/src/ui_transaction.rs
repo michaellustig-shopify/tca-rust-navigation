@@ -1,3 +1,35 @@
+//! ┌──────────────────────────────────────────────────┐
+//! │  UI TRANSACTION                                   │
+//! │  Thread-local key-value context for state changes │
+//! ├──────────────────────────────────────────────────┤
+//! │                                                   │
+//! │   thread_local CURRENT_TRANSACTION                │
+//! │   ┌───────────────────────────┐                  │
+//! │   │ HashMap<TypeId, Erased>   │                  │
+//! │   └─────────┬─────────────────┘                  │
+//! │             │                                     │
+//! │   with_ui_transaction(tx, || { ... })             │
+//! │       │                                           │
+//! │       ├─ merge tx into current                    │
+//! │       ├─ run body                                 │
+//! │       └─ restore previous                         │
+//! │                                                   │
+//! ├──────────────────────────────────────────────────┤
+//! │  WHY: Transactions propagate metadata (animation  │
+//! │  style, flags) through nested observe() calls.    │
+//! │  Thread-local replaces Swift's @TaskLocal.        │
+//! │  ALTERNATIVES: Explicit parameter passing (noisy),│
+//! │  global mutable state (not scoped).               │
+//! │  TESTED BY: #[cfg(test)] mod tests (inline)       │
+//! │  EDGE CASES: Nested scopes merge and restore;     │
+//! │  inner scope can override outer key values.        │
+//! │                                                   │
+//! │  CHANGELOG:                                       │
+//! │  • v0.1.0 — Initial port from Swift UITransaction │
+//! │                                                   │
+//! │  HISTORY: git log --oneline -- src/ui_transaction.rs│
+//! └──────────────────────────────────────────────────┘
+
 /// Thread-local transaction context for state changes.
 ///
 /// Maps to Swift's `UITransaction`. Uses thread-local storage instead of Swift's `@TaskLocal`.

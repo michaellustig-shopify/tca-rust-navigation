@@ -1,3 +1,33 @@
+//! ┌──────────────────────────────────────────────────┐
+//! │  TEXT STATE                                       │
+//! │  Rich text with styling modifiers                 │
+//! ├──────────────────────────────────────────────────┤
+//! │                                                   │
+//! │   TextState::Verbatim("Hello, ")                  │
+//! │       +                                           │
+//! │   TextState::Modified(                            │
+//! │       Verbatim("world"),                          │
+//! │       [Bold, Italic]                              │
+//! │   )  ──►  "Hello, _**world**_!"                   │
+//! │                                                   │
+//! │   Verbatim ──► Modified ──► Concatenated          │
+//! │     "raw"      [mods]       lhs + rhs             │
+//! │                                                   │
+//! ├──────────────────────────────────────────────────┤
+//! │  WHY: Decouples styled text from any UI framework │
+//! │  so alerts/dialogs carry formatting portably.     │
+//! │  ALTERNATIVES: Plain String (loses formatting),   │
+//! │  attributed strings (platform-specific).          │
+//! │  TESTED BY: #[cfg(test)] mod tests (inline)       │
+//! │  EDGE CASES: Verbatim != Concatenated for same    │
+//! │  text; nested modifiers stack outward.             │
+//! │                                                   │
+//! │  CHANGELOG:                                       │
+//! │  • v0.1.0 — Initial port from Swift TextState     │
+//! │                                                   │
+//! │  HISTORY: git log --oneline -- src/text_state.rs  │
+//! └──────────────────────────────────────────────────┘
+
 /// Rich text type that supports styling modifiers, matching Swift's `TextState`.
 ///
 /// `TextState` can represent plain text, styled text with modifiers like bold/italic/underline,

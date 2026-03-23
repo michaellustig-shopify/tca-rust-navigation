@@ -1,3 +1,35 @@
+//! ┌──────────────────────────────────────────────────────┐
+//! │  CONFIRMATION DIALOG STATE                          │
+//! │  Data-driven action sheet / confirmation dialog      │
+//! ├──────────────────────────────────────────────────────┤
+//! │                                                      │
+//! │   ConfirmationDialogState<Action>                    │
+//! │   ┌───────────────────────────────────┐              │
+//! │   │ title:      TextState             │              │
+//! │   │ visibility: Auto|Hidden|Visible   │              │
+//! │   │ message:    Option<TextState>     │              │
+//! │   │ buttons:    Vec<ButtonState<Act>> │              │
+//! │   └────────────────┬──────────────────┘              │
+//! │                    │ .map(f)                          │
+//! │                    ▼                                  │
+//! │   ConfirmationDialogState<ParentAction>               │
+//! │                                                      │
+//! ├──────────────────────────────────────────────────────┤
+//! │  WHY: Like AlertState but for bottom-sheet-style     │
+//! │  confirmation dialogs with title visibility control.  │
+//! │  ALTERNATIVES: Reusing AlertState (loses visibility   │
+//! │  control and semantic distinction).                   │
+//! │  TESTED BY: #[cfg(test)] mod tests (inline)           │
+//! │  EDGE CASES: title_visibility ignored in Eq/Hash;    │
+//! │  id ignored in Eq/Hash; with_title defaults to Auto. │
+//! │                                                      │
+//! │  CHANGELOG:                                          │
+//! │  • v0.1.0 — Initial port from Swift                  │
+//! │                                                      │
+//! │  HISTORY: git log --oneline --                        │
+//! │           src/confirmation_dialog_state.rs            │
+//! └──────────────────────────────────────────────────────┘
+
 /// Confirmation dialog state for describing confirmation dialogs.
 ///
 /// Maps to Swift's `ConfirmationDialogState<Action>`. Equality ignores `id`.

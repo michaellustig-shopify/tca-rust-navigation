@@ -1,3 +1,35 @@
+//! ┌──────────────────────────────────────────────────┐
+//! │  OBSERVE                                          │
+//! │  Core reactive observation entry point            │
+//! ├──────────────────────────────────────────────────┤
+//! │                                                   │
+//! │   observe(closure)                                │
+//! │       │                                           │
+//! │       ├─► run closure synchronously               │
+//! │       │                                           │
+//! │       └─► return ObserveToken                     │
+//! │              │                                    │
+//! │              └─ drop ──► cancel observation        │
+//! │                                                   │
+//! │   Observable trait                                 │
+//! │       on_change(cb) ──► ObserveToken              │
+//! │                                                   │
+//! ├──────────────────────────────────────────────────┤
+//! │  WHY: Central API matching Swift's observe().     │
+//! │  Runs closure once synchronously, returns token   │
+//! │  for lifetime management.                         │
+//! │  ALTERNATIVES: Channels (async-only), signals     │
+//! │  (no transaction support).                        │
+//! │  TESTED BY: #[cfg(test)] mod tests (inline)       │
+//! │  EDGE CASES: Closure runs exactly once on create; │
+//! │  transaction context captured at call site.        │
+//! │                                                   │
+//! │  CHANGELOG:                                       │
+//! │  • v0.1.0 — Initial port from Swift observe()     │
+//! │                                                   │
+//! │  HISTORY: git log --oneline -- src/observe.rs     │
+//! └──────────────────────────────────────────────────┘
+
 /// The core `observe` function for reactive state observation.
 ///
 /// In Swift, `observe` uses `withPerceptionTracking` to automatically detect which

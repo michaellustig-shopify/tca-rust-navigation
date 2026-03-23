@@ -1,3 +1,35 @@
+//! ┌──────────────────────────────────────────────────┐
+//! │  UI BINDING                                       │
+//! │  Two-way mutable value binding with projections   │
+//! ├──────────────────────────────────────────────────┤
+//! │                                                   │
+//! │   UIBinding<Value>                                │
+//! │   ┌─────────────┐                                │
+//! │   │ location: Rc│──► get()/set()                  │
+//! │   │ transaction │                                │
+//! │   └──────┬──────┘                                │
+//! │          │                                        │
+//! │    ┌─────┼──────────┬──────────────┐              │
+//! │    ▼     ▼          ▼              ▼              │
+//! │  field  to_opt   unwrap     case_project          │
+//! │  proj   wrap     Option     enum variant          │
+//! │                                                   │
+//! ├──────────────────────────────────────────────────┤
+//! │  WHY: Rust lacks @dynamicMemberLookup, so field   │
+//! │  and case projections use explicit closures.      │
+//! │  Rc<RefCell> for single-threaded UI contexts.     │
+//! │  ALTERNATIVES: Arc<Mutex> (overkill for UI),      │
+//! │  raw pointers (unsafe).                           │
+//! │  TESTED BY: #[cfg(test)] mod tests (inline)       │
+//! │  EDGE CASES: Constant ignores writes; unwrap      │
+//! │  caches last non-None; stale case write is no-op. │
+//! │                                                   │
+//! │  CHANGELOG:                                       │
+//! │  • v0.1.0 — Initial port from Swift UIBinding     │
+//! │                                                   │
+//! │  HISTORY: git log --oneline -- src/ui_binding.rs  │
+//! └──────────────────────────────────────────────────┘
+
 /// Two-way mutable value binding with field and enum case projection.
 ///
 /// Maps to Swift's `UIBinding<Value>`. Uses `Rc<RefCell<T>>` for interior mutability
@@ -306,7 +338,7 @@ impl<Value: Clone + 'static> UIBinding<Option<Value>> {
         Some(UIBinding {
             location: Rc::new(FromOptionalLocation {
                 inner: self.location.clone(),
-                cached: RefCell::new(current.unwrap()),
+                cached: RefCell::new(current.expect("unwrap called after confirming Some")),
             }),
             transaction: self.transaction.clone(),
         })

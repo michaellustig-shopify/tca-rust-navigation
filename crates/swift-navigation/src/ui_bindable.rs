@@ -1,3 +1,35 @@
+//! ┌──────────────────────────────────────────────────┐
+//! │  UI BINDABLE                                      │
+//! │  Property wrapper producing bindings from models  │
+//! ├──────────────────────────────────────────────────┤
+//! │                                                   │
+//! │   UIBindable<Model>                               │
+//! │   ┌──────────────────┐                           │
+//! │   │ model: Rc<RefCell>│                           │
+//! │   └────────┬─────────┘                           │
+//! │            │ .binding(get, set)                    │
+//! │            ▼                                      │
+//! │   UIBinding<Field>  ◄──► model.field              │
+//! │                                                   │
+//! │   UIBindingIdentifier                             │
+//! │     model_ptr + field TypeId ──► Eq + Hash        │
+//! │                                                   │
+//! ├──────────────────────────────────────────────────┤
+//! │  WHY: Swift's @UIBindable uses dynamicMemberLookup│
+//! │  to produce $model.field bindings. Rust version   │
+//! │  uses explicit getter/setter closures instead.    │
+//! │  ALTERNATIVES: Derive macro (complex), manual     │
+//! │  binding per field (boilerplate).                 │
+//! │  TESTED BY: #[cfg(test)] mod tests (inline)       │
+//! │  EDGE CASES: Clone shares Rc (same model);        │
+//! │  different instances have different identifiers.   │
+//! │                                                   │
+//! │  CHANGELOG:                                       │
+//! │  • v0.1.0 — Initial port from Swift @UIBindable   │
+//! │                                                   │
+//! │  HISTORY: git log --oneline -- src/ui_bindable.rs │
+//! └──────────────────────────────────────────────────┘
+
 /// A wrapper that provides bindable access to an observable model's properties.
 ///
 /// Maps to Swift's `@UIBindable` property wrapper. In Swift, `@UIBindable` uses
