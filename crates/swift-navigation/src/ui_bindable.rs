@@ -46,12 +46,52 @@ use crate::ui_binding::UIBinding;
 ///
 /// Use `binding()` with a getter/setter pair to create bindings to model properties.
 /// This is the Rust equivalent of Swift's `@UIBindable`.
+///
+/// # Examples
+///
+/// ```rust
+/// use swift_navigation::UIBindable;
+///
+/// #[derive(Clone)]
+/// struct Settings {
+///     volume: f32,
+///     muted: bool,
+/// }
+///
+/// let bindable = UIBindable::new(Settings { volume: 0.5, muted: false });
+///
+/// // Create a two-way binding to the volume field.
+/// let volume = bindable.binding(
+///     |s| s.volume,
+///     |s, v| s.volume = v,
+/// );
+///
+/// // Read through the binding.
+/// assert_eq!(volume.get(), 0.5);
+///
+/// // Write through the binding -- updates the model.
+/// volume.set(0.8);
+/// assert_eq!(bindable.get().volume, 0.8);
+///
+/// // Write through the model -- reflected in the binding.
+/// bindable.get_mut().volume = 1.0;
+/// assert_eq!(volume.get(), 1.0);
+/// ```
 pub struct UIBindable<Model: 'static> {
     model: Rc<RefCell<Model>>,
 }
 
 impl<Model: 'static> UIBindable<Model> {
     /// Create a new bindable wrapper around a model.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBindable;
+    ///
+    /// let bindable = UIBindable::new(42_i32);
+    /// assert_eq!(*bindable.get(), 42);
+    /// ```
     pub fn new(model: Model) -> Self {
         Self {
             model: Rc::new(RefCell::new(model)),
@@ -59,16 +99,53 @@ impl<Model: 'static> UIBindable<Model> {
     }
 
     /// Create a bindable wrapper from a shared reference.
+    ///
+    /// This is useful when multiple parts of your code need to share the
+    /// same underlying `Rc<RefCell<Model>>`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBindable;
+    /// use std::rc::Rc;
+    /// use std::cell::RefCell;
+    ///
+    /// let shared = Rc::new(RefCell::new(String::from("hello")));
+    /// let bindable = UIBindable::from_shared(shared.clone());
+    ///
+    /// // Mutations through the original Rc are visible through the bindable.
+    /// *shared.borrow_mut() = String::from("world");
+    /// assert_eq!(&*bindable.get(), "world");
+    /// ```
     pub fn from_shared(model: Rc<RefCell<Model>>) -> Self {
         Self { model }
     }
 
     /// Get a reference to the underlying model.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBindable;
+    ///
+    /// let bindable = UIBindable::new(vec![1, 2, 3]);
+    /// assert_eq!(bindable.get().len(), 3);
+    /// ```
     pub fn get(&self) -> std::cell::Ref<'_, Model> {
         self.model.borrow()
     }
 
     /// Get a mutable reference to the underlying model.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBindable;
+    ///
+    /// let bindable = UIBindable::new(String::from("hello"));
+    /// bindable.get_mut().push_str(" world");
+    /// assert_eq!(&*bindable.get(), "hello world");
+    /// ```
     pub fn get_mut(&self) -> std::cell::RefMut<'_, Model> {
         self.model.borrow_mut()
     }
@@ -76,6 +153,33 @@ impl<Model: 'static> UIBindable<Model> {
     /// Create a binding to a property of the model.
     ///
     /// This is the Rust equivalent of `$model.property` in Swift.
+    /// Provide a getter and setter closure to project into a specific field.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBindable;
+    ///
+    /// #[derive(Clone)]
+    /// struct User {
+    ///     name: String,
+    ///     age: u32,
+    /// }
+    ///
+    /// let bindable = UIBindable::new(User {
+    ///     name: "Alice".into(),
+    ///     age: 30,
+    /// });
+    ///
+    /// let name_binding = bindable.binding(
+    ///     |u| u.name.clone(),
+    ///     |u, v| u.name = v,
+    /// );
+    ///
+    /// assert_eq!(name_binding.get(), "Alice");
+    /// name_binding.set("Bob".into());
+    /// assert_eq!(bindable.get().name, "Bob");
+    /// ```
     pub fn binding<Value: Clone + 'static>(
         &self,
         getter: impl Fn(&Model) -> Value + 'static,
@@ -94,7 +198,32 @@ impl<Model: 'static> UIBindable<Model> {
 
     /// Create a `UIBindingIdentifier` for a property of this model.
     ///
-    /// Used for equality/hashing of binding identity.
+    /// Used for equality/hashing of binding identity. Two identifiers are
+    /// equal when they refer to the same model instance and the same field.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBindable;
+    /// use std::any::TypeId;
+    /// use std::marker::PhantomData;
+    ///
+    /// struct NameField;
+    ///
+    /// let bindable = UIBindable::new("hello".to_string());
+    /// let id = bindable.identifier(
+    ///     PhantomData::<NameField>,
+    ///     TypeId::of::<NameField>(),
+    /// );
+    ///
+    /// // Cloned bindable shares the same model, so identifiers are equal.
+    /// let cloned = bindable.clone();
+    /// let id2 = cloned.identifier(
+    ///     PhantomData::<NameField>,
+    ///     TypeId::of::<NameField>(),
+    /// );
+    /// assert_eq!(id, id2);
+    /// ```
     pub fn identifier<Value: 'static>(
         &self,
         _field_marker: std::marker::PhantomData<Value>,
@@ -120,6 +249,39 @@ impl<Model: 'static> Clone for UIBindable<Model> {
 /// Two `UIBindingIdentifier`s are equal if they point to the same model instance
 /// and the same field. Different model instances or different fields produce
 /// different identifiers.
+///
+/// # Examples
+///
+/// ```rust
+/// use swift_navigation::UIBindable;
+/// use std::any::TypeId;
+/// use std::marker::PhantomData;
+/// use std::collections::HashSet;
+///
+/// struct FieldA;
+/// struct FieldB;
+///
+/// let b1 = UIBindable::new(0_i32);
+/// let b2 = UIBindable::new(0_i32); // different instance
+///
+/// let id_a1 = b1.identifier(PhantomData::<FieldA>, TypeId::of::<FieldA>());
+/// let id_a2 = b1.clone().identifier(PhantomData::<FieldA>, TypeId::of::<FieldA>());
+/// let id_b1 = b1.identifier(PhantomData::<FieldB>, TypeId::of::<FieldB>());
+/// let id_a3 = b2.identifier(PhantomData::<FieldA>, TypeId::of::<FieldA>());
+///
+/// // Same model + same field = equal.
+/// assert_eq!(id_a1, id_a2);
+///
+/// // Same model + different field = not equal.
+/// assert_ne!(id_a1, id_b1);
+///
+/// // Different model + same field = not equal.
+/// assert_ne!(id_a1, id_a3);
+///
+/// // Usable as hash map/set keys.
+/// let mut set = HashSet::new();
+/// set.insert(id_a1);
+/// ```
 #[derive(Debug)]
 pub struct UIBindingIdentifier {
     model_ptr: usize,
@@ -142,10 +304,16 @@ impl Hash for UIBindingIdentifier {
 }
 
 /// Binding location backed by a shared model.
+/// Type alias for a model getter closure in bindable field locations.
+type ModelGetterFn<Model, Value> = Box<dyn Fn(&Model) -> Value>;
+
+/// Type alias for a model setter closure in bindable field locations.
+type ModelSetterFn<Model, Value> = Box<dyn Fn(&mut Model, Value)>;
+
 pub(crate) struct BindableFieldLocation<Model, Value> {
     model: Rc<RefCell<Model>>,
-    getter: Box<dyn Fn(&Model) -> Value>,
-    setter: Box<dyn Fn(&mut Model, Value)>,
+    getter: ModelGetterFn<Model, Value>,
+    setter: ModelSetterFn<Model, Value>,
     _model2: Rc<RefCell<Model>>,
 }
 
@@ -185,6 +353,27 @@ impl<Value: Clone + 'static> UIBinding<Value> {
     }
 
     /// Create a binding from get/set closures.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBinding;
+    /// use std::rc::Rc;
+    /// use std::cell::RefCell;
+    ///
+    /// let state = Rc::new(RefCell::new(10));
+    /// let s1 = state.clone();
+    /// let s2 = state.clone();
+    ///
+    /// let binding = UIBinding::from_closures(
+    ///     move || *s1.borrow(),
+    ///     move |v| *s2.borrow_mut() = v,
+    /// );
+    ///
+    /// assert_eq!(binding.get(), 10);
+    /// binding.set(20);
+    /// assert_eq!(binding.get(), 20);
+    /// ```
     pub fn from_closures(
         getter: impl Fn() -> Value + 'static,
         setter: impl Fn(Value) + 'static,

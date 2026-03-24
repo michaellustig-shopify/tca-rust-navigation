@@ -39,6 +39,21 @@ use crate::button_state::ButtonState;
 use crate::text_state::TextState;
 
 /// Controls the visibility of a confirmation dialog's title.
+///
+/// # Examples
+///
+/// ```
+/// use swift_navigation::TitleVisibility;
+///
+/// // Default is Automatic
+/// let vis = TitleVisibility::default();
+/// assert_eq!(vis, TitleVisibility::Automatic);
+///
+/// // All three variants
+/// let hidden = TitleVisibility::Hidden;
+/// let visible = TitleVisibility::Visible;
+/// assert_ne!(hidden, visible);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum TitleVisibility {
     /// The system decides whether to show the title.
@@ -51,6 +66,32 @@ pub enum TitleVisibility {
 }
 
 /// A data type describing the state of a confirmation dialog.
+///
+/// Similar to [`AlertState`](crate::AlertState) but includes title visibility
+/// control for bottom-sheet-style confirmation dialogs.
+///
+/// # Examples
+///
+/// ```
+/// use swift_navigation::{
+///     ConfirmationDialogState, TitleVisibility, ButtonState, ButtonRole, TextState,
+/// };
+///
+/// // Create a confirmation dialog with visible title and two buttons
+/// let dialog = ConfirmationDialogState::new(
+///     TitleVisibility::Visible,
+///     TextState::new("Delete All?"),
+///     vec![
+///         ButtonState::send(Some(ButtonRole::Destructive), Some(true), TextState::new("Delete")),
+///         ButtonState::send(Some(ButtonRole::Cancel), None, TextState::new("Cancel")),
+///     ],
+///     Some(TextState::new("This will remove all items.")),
+/// );
+///
+/// assert_eq!(dialog.title, TextState::new("Delete All?"));
+/// assert_eq!(dialog.title_visibility, TitleVisibility::Visible);
+/// assert_eq!(dialog.buttons.len(), 2);
+/// ```
 #[derive(Debug, Clone)]
 pub struct ConfirmationDialogState<Action> {
     /// Unique identifier (ignored in equality/hash).
@@ -67,6 +108,24 @@ pub struct ConfirmationDialogState<Action> {
 
 impl<Action> ConfirmationDialogState<Action> {
     /// Create a new confirmation dialog state with explicit title visibility.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use swift_navigation::{
+    ///     ConfirmationDialogState, TitleVisibility, ButtonState, ButtonRole, TextState,
+    /// };
+    ///
+    /// let dialog = ConfirmationDialogState::new(
+    ///     TitleVisibility::Hidden,
+    ///     TextState::new("Logout?"),
+    ///     vec![ButtonState::send(None, Some("logout"), TextState::new("Log Out"))],
+    ///     None,
+    /// );
+    ///
+    /// assert_eq!(dialog.title_visibility, TitleVisibility::Hidden);
+    /// assert!(dialog.message.is_none());
+    /// ```
     pub fn new(
         title_visibility: TitleVisibility,
         title: TextState,
@@ -83,6 +142,27 @@ impl<Action> ConfirmationDialogState<Action> {
     }
 
     /// Convenience: create with automatic title visibility.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use swift_navigation::{
+    ///     ConfirmationDialogState, TitleVisibility, ButtonState, TextState,
+    /// };
+    ///
+    /// let dialog = ConfirmationDialogState::with_title(
+    ///     TextState::new("Save Changes?"),
+    ///     vec![
+    ///         ButtonState::send(None, Some("save"), TextState::new("Save")),
+    ///         ButtonState::send(None, Some("discard"), TextState::new("Discard")),
+    ///     ],
+    ///     Some(TextState::new("You have unsaved changes.")),
+    /// );
+    ///
+    /// // Defaults to Automatic visibility
+    /// assert_eq!(dialog.title_visibility, TitleVisibility::Automatic);
+    /// assert_eq!(dialog.title, TextState::new("Save Changes?"));
+    /// ```
     pub fn with_title(
         title: TextState,
         buttons: Vec<ButtonState<Action>>,
@@ -92,6 +172,35 @@ impl<Action> ConfirmationDialogState<Action> {
     }
 
     /// Transform the action type across all buttons.
+    ///
+    /// Maps every button's action from type `Action` to type `B`.
+    /// Title, message, title visibility, and id are preserved.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use swift_navigation::{
+    ///     ConfirmationDialogState, TitleVisibility, ButtonState, ButtonRole, TextState,
+    /// };
+    ///
+    /// let dialog = ConfirmationDialogState::new(
+    ///     TitleVisibility::Visible,
+    ///     TextState::new("Remove?"),
+    ///     vec![ButtonState::send(
+    ///         Some(ButtonRole::Destructive),
+    ///         Some(42_i32),
+    ///         TextState::new("Remove"),
+    ///     )],
+    ///     None,
+    /// );
+    ///
+    /// let mapped = dialog.map(|n| n.to_string());
+    ///
+    /// assert_eq!(mapped.title_visibility, TitleVisibility::Visible);
+    /// mapped.buttons[0].with_action(|action| {
+    ///     assert_eq!(action, Some(&"42".to_string()));
+    /// });
+    /// ```
     pub fn map<B>(self, f: impl Fn(Action) -> B) -> ConfirmationDialogState<B> {
         ConfirmationDialogState {
             id: self.id,

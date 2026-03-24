@@ -42,6 +42,27 @@ use std::fmt;
 ///
 /// Dropping the token cancels the observation. Calling `cancel()` explicitly also works.
 /// The cancel closure is guaranteed to fire at most once.
+///
+/// # Examples
+///
+/// ```
+/// use swift_navigation::ObserveToken;
+/// use std::sync::Arc;
+/// use std::sync::atomic::{AtomicBool, Ordering};
+///
+/// let was_cancelled = Arc::new(AtomicBool::new(false));
+/// let flag = was_cancelled.clone();
+///
+/// // The closure fires when the token is dropped
+/// {
+///     let _token = ObserveToken::new(move || {
+///         flag.store(true, Ordering::SeqCst);
+///     });
+///     assert!(!was_cancelled.load(Ordering::SeqCst));
+/// } // _token dropped here
+///
+/// assert!(was_cancelled.load(Ordering::SeqCst));
+/// ```
 pub struct ObserveToken {
     cancelled: AtomicBool,
     on_cancel: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -49,6 +70,32 @@ pub struct ObserveToken {
 
 impl ObserveToken {
     /// Create a new token with a cancel closure.
+    ///
+    /// The closure fires exactly once, either when `cancel()` is called or
+    /// when the token is dropped -- whichever comes first.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use swift_navigation::ObserveToken;
+    /// use std::sync::Arc;
+    /// use std::sync::atomic::{AtomicUsize, Ordering};
+    ///
+    /// let count = Arc::new(AtomicUsize::new(0));
+    /// let c = count.clone();
+    ///
+    /// let token = ObserveToken::new(move || {
+    ///     c.fetch_add(1, Ordering::SeqCst);
+    /// });
+    ///
+    /// // Cancel explicitly -- closure fires once
+    /// token.cancel();
+    /// assert_eq!(count.load(Ordering::SeqCst), 1);
+    ///
+    /// // Dropping after cancel does not fire the closure again
+    /// drop(token);
+    /// assert_eq!(count.load(Ordering::SeqCst), 1);
+    /// ```
     pub fn new(on_cancel: impl FnOnce() + Send + 'static) -> Self {
         Self {
             cancelled: AtomicBool::new(false),
@@ -57,6 +104,21 @@ impl ObserveToken {
     }
 
     /// Create an empty token with no cancel action.
+    ///
+    /// Useful as a placeholder when no cleanup is needed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use swift_navigation::ObserveToken;
+    ///
+    /// let token = ObserveToken::empty();
+    /// assert!(!token.is_cancelled());
+    ///
+    /// // Cancelling an empty token is safe -- no closure to run
+    /// token.cancel();
+    /// assert!(token.is_cancelled());
+    /// ```
     pub fn empty() -> Self {
         Self {
             cancelled: AtomicBool::new(false),
@@ -65,11 +127,48 @@ impl ObserveToken {
     }
 
     /// Check if this token has been cancelled.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use swift_navigation::ObserveToken;
+    ///
+    /// let token = ObserveToken::new(|| {});
+    /// assert!(!token.is_cancelled());
+    ///
+    /// token.cancel();
+    /// assert!(token.is_cancelled());
+    /// ```
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
     }
 
     /// Cancel the observation. Fires the cancel closure at most once.
+    ///
+    /// Calling `cancel()` multiple times is safe -- the closure runs only
+    /// on the first call.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use swift_navigation::ObserveToken;
+    /// use std::sync::Arc;
+    /// use std::sync::atomic::{AtomicUsize, Ordering};
+    ///
+    /// let count = Arc::new(AtomicUsize::new(0));
+    /// let c = count.clone();
+    ///
+    /// let token = ObserveToken::new(move || {
+    ///     c.fetch_add(1, Ordering::SeqCst);
+    /// });
+    ///
+    /// token.cancel();
+    /// token.cancel();
+    /// token.cancel();
+    ///
+    /// // Closure fired exactly once despite three cancel() calls
+    /// assert_eq!(count.load(Ordering::SeqCst), 1);
+    /// ```
     pub fn cancel(&self) {
         if self.cancelled.swap(true, Ordering::SeqCst) {
             return; // Already cancelled
@@ -82,6 +181,35 @@ impl ObserveToken {
     }
 
     /// Store this token in a Vec, extending its lifetime.
+    ///
+    /// Tokens are cancelled when dropped, so storing them in a collection
+    /// keeps the observation alive until the collection is dropped or cleared.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use swift_navigation::ObserveToken;
+    /// use std::sync::Arc;
+    /// use std::sync::atomic::{AtomicUsize, Ordering};
+    ///
+    /// let count = Arc::new(AtomicUsize::new(0));
+    /// let mut tokens = Vec::new();
+    ///
+    /// for _ in 0..3 {
+    ///     let c = count.clone();
+    ///     ObserveToken::new(move || {
+    ///         c.fetch_add(1, Ordering::SeqCst);
+    ///     })
+    ///     .store_in(&mut tokens);
+    /// }
+    ///
+    /// // No cancellations yet -- tokens are alive in the Vec
+    /// assert_eq!(count.load(Ordering::SeqCst), 0);
+    ///
+    /// // Drop all tokens at once
+    /// drop(tokens);
+    /// assert_eq!(count.load(Ordering::SeqCst), 3);
+    /// ```
     pub fn store_in(self, tokens: &mut Vec<ObserveToken>) {
         tokens.push(self);
     }

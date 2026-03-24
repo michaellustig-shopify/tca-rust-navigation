@@ -49,10 +49,42 @@ use crate::ui_transaction::UITransaction;
 /// Execute a closure immediately and return an `ObserveToken`.
 ///
 /// The closure runs synchronously on the first call. The token controls the
-/// observation lifetime — dropping it cancels any ongoing observation.
+/// observation lifetime -- dropping it cancels any ongoing observation.
 ///
 /// This matches Swift's behavior where `observe` calls the closure synchronously
 /// on creation.
+///
+/// # Examples
+///
+/// ```rust
+/// use swift_navigation::observe;
+///
+/// let mut ran = false;
+/// // observe() runs the closure immediately and returns a token.
+/// let token = observe(move || {
+///     // This runs synchronously right away.
+/// });
+///
+/// // The token is alive -- observation is active.
+/// assert!(!token.is_cancelled());
+///
+/// // Dropping the token cancels the observation.
+/// drop(token);
+/// ```
+///
+/// Store tokens in a `Vec` to extend their lifetime:
+///
+/// ```rust
+/// use swift_navigation::observe;
+///
+/// let mut tokens = Vec::new();
+///
+/// observe(|| { /* first observer */ }).store_in(&mut tokens);
+/// observe(|| { /* second observer */ }).store_in(&mut tokens);
+///
+/// // Both observations remain active until `tokens` is dropped.
+/// assert_eq!(tokens.len(), 2);
+/// ```
 pub fn observe(mut apply: impl FnMut() + Send + 'static) -> ObserveToken {
     // Run synchronously on first call (matching Swift behavior)
     apply();
@@ -64,7 +96,48 @@ pub fn observe(mut apply: impl FnMut() + Send + 'static) -> ObserveToken {
 
 /// Execute a closure with the current transaction and return an `ObserveToken`.
 ///
-/// Same as `observe` but the closure receives the current `UITransaction`.
+/// Same as [`observe`] but the closure receives the current [`UITransaction`].
+/// This is useful when you need to inspect transaction metadata (animation flags,
+/// custom keys) at observation time.
+///
+/// # Examples
+///
+/// ```rust
+/// use swift_navigation::{observe_with_transaction, UITransaction, UITransactionKey};
+///
+/// // Define a custom transaction key.
+/// enum AnimateKey {}
+/// impl UITransactionKey for AnimateKey {
+///     type Value = bool;
+///     fn default_value() -> bool { false }
+/// }
+///
+/// // Outside any transaction scope, the key has its default value.
+/// let token = observe_with_transaction(|transaction| {
+///     assert!(!transaction.get::<AnimateKey>());
+/// });
+/// drop(token);
+/// ```
+///
+/// Inside a transaction scope, the key value propagates:
+///
+/// ```rust
+/// use swift_navigation::{
+///     observe_with_transaction, with_ui_transaction_value, UITransactionKey,
+/// };
+///
+/// enum FlagKey {}
+/// impl UITransactionKey for FlagKey {
+///     type Value = bool;
+///     fn default_value() -> bool { false }
+/// }
+///
+/// with_ui_transaction_value::<FlagKey, _>(true, || {
+///     let _token = observe_with_transaction(|tx| {
+///         assert!(tx.get::<FlagKey>());
+///     });
+/// });
+/// ```
 pub fn observe_with_transaction(
     mut apply: impl FnMut(UITransaction) + Send + 'static,
 ) -> ObserveToken {
@@ -80,9 +153,62 @@ pub fn observe_with_transaction(
 ///
 /// This is the Rust equivalent of Swift's `@Observable` / `@Perceptible`.
 /// Implementors provide a way to subscribe to changes.
+///
+/// # Examples
+///
+/// ```rust
+/// use swift_navigation::observe::Observable;
+/// use swift_navigation::ObserveToken;
+/// use std::sync::{Arc, Mutex};
+///
+/// /// A simple observable counter.
+/// struct Counter {
+///     value: i32,
+///     listeners: Arc<Mutex<Vec<Box<dyn Fn() + Send>>>>,
+/// }
+///
+/// impl Counter {
+///     fn new(value: i32) -> Self {
+///         Self { value, listeners: Arc::new(Mutex::new(Vec::new())) }
+///     }
+/// }
+///
+/// impl Observable for Counter {
+///     fn on_change(&self, callback: Box<dyn Fn() + Send>) -> ObserveToken {
+///         self.listeners.lock().unwrap().push(callback);
+///         ObserveToken::empty()
+///     }
+/// }
+///
+/// let counter = Counter::new(0);
+/// let token = counter.on_change(Box::new(|| {
+///     // Called when counter changes.
+/// }));
+/// assert!(!token.is_cancelled());
+/// ```
 pub trait Observable {
     /// Subscribe to changes. The callback is called whenever the observable's
     /// state changes. Returns an `ObserveToken` to control the subscription lifetime.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::observe::Observable;
+    /// use swift_navigation::ObserveToken;
+    ///
+    /// struct MyState;
+    ///
+    /// impl Observable for MyState {
+    ///     fn on_change(&self, callback: Box<dyn Fn() + Send>) -> ObserveToken {
+    ///         // In a real implementation, store the callback and call it on changes.
+    ///         ObserveToken::empty()
+    ///     }
+    /// }
+    ///
+    /// let state = MyState;
+    /// let token = state.on_change(Box::new(|| println!("changed")));
+    /// assert!(!token.is_cancelled());
+    /// ```
     fn on_change(&self, callback: Box<dyn Fn() + Send>) -> ObserveToken;
 }
 

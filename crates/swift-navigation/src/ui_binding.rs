@@ -40,6 +40,15 @@ use std::cell::RefCell;
 use std::fmt;
 use crate::ui_transaction::UITransaction;
 
+/// Type alias for a getter closure in field/case projections.
+type GetterFn<Parent, Field> = Box<dyn Fn(&Parent) -> Field>;
+
+/// Type alias for a setter closure in field/case projections.
+type SetterFn<Parent, Field> = Box<dyn Fn(&mut Parent, Field)>;
+
+/// Type alias for an extractor closure in enum case projections.
+type ExtractFn<Enum, Case> = Box<dyn Fn(&Enum) -> Option<Case>>;
+
 /// Trait for the backing storage of a binding.
 trait BindingLocation<Value: Clone> {
     fn get(&self) -> Value;
@@ -92,8 +101,8 @@ impl<Value: Clone> BindingLocation<Value> for ConstantLocation<Value> {
 /// Field projection: get/set through a parent binding.
 struct FieldProjection<Parent: Clone, Field: Clone> {
     parent: Rc<dyn BindingLocation<Parent>>,
-    getter: Box<dyn Fn(&Parent) -> Field>,
-    setter: Box<dyn Fn(&mut Parent, Field)>,
+    getter: GetterFn<Parent, Field>,
+    setter: SetterFn<Parent, Field>,
 }
 
 impl<Parent: Clone, Field: Clone> BindingLocation<Field> for FieldProjection<Parent, Field> {
@@ -154,7 +163,7 @@ impl<Value: Clone> BindingLocation<Value> for FromOptionalLocation<Value> {
 /// Enum case projection: extract/embed through a parent binding.
 struct EnumCaseLocation<Enum: Clone, Case: Clone> {
     parent: Rc<dyn BindingLocation<Enum>>,
-    extract: Box<dyn Fn(&Enum) -> Option<Case>>,
+    extract: ExtractFn<Enum, Case>,
     embed: Box<dyn Fn(Case) -> Enum>,
 }
 
@@ -183,7 +192,7 @@ impl<Enum: Clone, Case: Clone> BindingLocation<Option<Case>> for EnumCaseLocatio
 #[allow(dead_code)]
 struct OptionalEnumCaseLocation<Enum: Clone, Case: Clone> {
     parent: Rc<dyn BindingLocation<Option<Enum>>>,
-    extract: Box<dyn Fn(&Enum) -> Option<Case>>,
+    extract: ExtractFn<Enum, Case>,
     embed: Box<dyn Fn(Case) -> Enum>,
 }
 
@@ -221,14 +230,63 @@ impl<Enum: Clone, Case: Clone> BindingLocation<Option<Case>>
 /// It supports field projection, optional unwrapping, and enum case projection.
 ///
 /// **Not Send/Sync** — designed for single-threaded UI contexts.
+///
+/// # Examples
+///
+/// ```rust
+/// use swift_navigation::UIBinding;
+///
+/// // Create a binding and read/write through it
+/// let binding = UIBinding::new(42);
+/// assert_eq!(binding.get(), 42);
+/// binding.set(100);
+/// assert_eq!(binding.get(), 100);
+/// ```
+///
+/// Field projection lets you bind to a nested field:
+///
+/// ```rust
+/// use swift_navigation::UIBinding;
+///
+/// #[derive(Clone)]
+/// struct Settings { volume: i32 }
+///
+/// let binding = UIBinding::new(Settings { volume: 50 });
+/// let volume = binding.field(|s| s.volume, |s, v| s.volume = v);
+/// volume.set(80);
+/// assert_eq!(binding.get().volume, 80);
+/// ```
 pub struct UIBinding<Value: Clone + 'static> {
     location: Rc<dyn BindingLocation<Value>>,
     /// Transaction to apply when writing through this binding.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::{UIBinding, UITransaction};
+    ///
+    /// let binding = UIBinding::new(0_i32);
+    /// // The default transaction is empty
+    /// let _tx: &UITransaction = &binding.transaction;
+    /// ```
     pub transaction: UITransaction,
 }
 
 impl<Value: Clone + 'static> UIBinding<Value> {
     /// Create a new source-of-truth binding.
+    ///
+    /// The binding owns the value and provides shared read/write access.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBinding;
+    ///
+    /// let binding = UIBinding::new(String::from("hello"));
+    /// assert_eq!(binding.get(), "hello");
+    /// binding.set(String::from("world"));
+    /// assert_eq!(binding.get(), "world");
+    /// ```
     pub fn new(value: Value) -> Self {
         Self {
             location: Rc::new(StrongRoot {
@@ -239,6 +297,28 @@ impl<Value: Clone + 'static> UIBinding<Value> {
     }
 
     /// Create a binding from get/set closures.
+    ///
+    /// The closures provide the backing storage. Useful for bridging to
+    /// external state that you don't own.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBinding;
+    /// use std::cell::RefCell;
+    /// use std::rc::Rc;
+    ///
+    /// let storage = Rc::new(RefCell::new(10));
+    /// let s1 = storage.clone();
+    /// let s2 = storage.clone();
+    /// let binding = UIBinding::new_with_closures(
+    ///     move || *s1.borrow(),
+    ///     move |v| *s2.borrow_mut() = v,
+    /// );
+    /// assert_eq!(binding.get(), 10);
+    /// binding.set(20);
+    /// assert_eq!(*storage.borrow(), 20);
+    /// ```
     pub fn new_with_closures(
         getter: impl Fn() -> Value + 'static,
         setter: impl Fn(Value) + 'static,
@@ -253,6 +333,20 @@ impl<Value: Clone + 'static> UIBinding<Value> {
     }
 
     /// Create a constant binding that ignores writes.
+    ///
+    /// Reads always return the initial value. Writes are silently discarded.
+    /// Useful for previews or read-only contexts.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBinding;
+    ///
+    /// let binding = UIBinding::constant(42);
+    /// assert_eq!(binding.get(), 42);
+    /// binding.set(999);
+    /// assert_eq!(binding.get(), 42); // write was ignored
+    /// ```
     pub fn constant(value: Value) -> Self {
         Self {
             location: Rc::new(ConstantLocation { value }),
@@ -261,16 +355,61 @@ impl<Value: Clone + 'static> UIBinding<Value> {
     }
 
     /// Get the current value.
+    ///
+    /// Returns a clone of the currently stored value.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBinding;
+    ///
+    /// let binding = UIBinding::new(vec![1, 2, 3]);
+    /// assert_eq!(binding.get(), vec![1, 2, 3]);
+    /// ```
     pub fn get(&self) -> Value {
         self.location.get()
     }
 
     /// Set a new value.
+    ///
+    /// Writes the value into the backing storage. For constant bindings,
+    /// this is a no-op.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBinding;
+    ///
+    /// let binding = UIBinding::new(0);
+    /// binding.set(42);
+    /// assert_eq!(binding.get(), 42);
+    /// ```
     pub fn set(&self, value: Value) {
         self.location.set(value);
     }
 
     /// Attach a transaction to this binding.
+    ///
+    /// Returns the binding with the given transaction set. The transaction
+    /// is propagated to child bindings created via projection methods.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::{UIBinding, UITransaction, UITransactionKey};
+    ///
+    /// enum AnimateKey {}
+    /// impl UITransactionKey for AnimateKey {
+    ///     type Value = bool;
+    ///     fn default_value() -> bool { false }
+    /// }
+    ///
+    /// let mut tx = UITransaction::new();
+    /// tx.set::<AnimateKey>(true);
+    ///
+    /// let binding = UIBinding::new(0).with_transaction(tx);
+    /// assert!(binding.transaction.get::<AnimateKey>());
+    /// ```
     pub fn with_transaction(mut self, transaction: UITransaction) -> Self {
         self.transaction = transaction;
         self
@@ -279,6 +418,28 @@ impl<Value: Clone + 'static> UIBinding<Value> {
     /// Project to a field of the bound value.
     ///
     /// This is the Rust equivalent of Swift's `@dynamicMemberLookup` on UIBinding.
+    /// Changes to the child binding write back through to the parent, and changes
+    /// to the parent are visible through the child.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBinding;
+    ///
+    /// #[derive(Clone)]
+    /// struct Point { x: f64, y: f64 }
+    ///
+    /// let binding = UIBinding::new(Point { x: 0.0, y: 0.0 });
+    /// let x_binding = binding.field(|p| p.x, |p, v| p.x = v);
+    ///
+    /// x_binding.set(3.5);
+    /// assert_eq!(binding.get().x, 3.5);
+    /// assert_eq!(x_binding.get(), 3.5);
+    ///
+    /// // Parent changes are reflected in the child
+    /// binding.set(Point { x: 10.0, y: 20.0 });
+    /// assert_eq!(x_binding.get(), 10.0);
+    /// ```
     pub fn field<F: Clone + 'static>(
         &self,
         getter: impl Fn(&Value) -> F + 'static,
@@ -295,6 +456,28 @@ impl<Value: Clone + 'static> UIBinding<Value> {
     }
 
     /// Wrap this binding as optional.
+    ///
+    /// Returns a `UIBinding<Option<Value>>` that always reads as `Some(value)`.
+    /// Writing `Some(v)` updates the underlying value; writing `None` is a no-op.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBinding;
+    ///
+    /// let binding = UIBinding::new(5);
+    /// let opt = binding.to_optional();
+    ///
+    /// assert_eq!(opt.get(), Some(5));
+    ///
+    /// // Writing Some updates the inner binding
+    /// opt.set(Some(10));
+    /// assert_eq!(binding.get(), 10);
+    ///
+    /// // Writing None is a no-op
+    /// opt.set(None);
+    /// assert_eq!(binding.get(), 10);
+    /// ```
     pub fn to_optional(&self) -> UIBinding<Option<Value>> {
         UIBinding {
             location: Rc::new(ToOptionalLocation {
@@ -309,6 +492,41 @@ impl<Value: Clone + 'static> UIBinding<Value> {
     /// Returns a `UIBinding<Option<Case>>` that is `Some` when the current value
     /// matches the case, and `None` otherwise. Writing through a stale binding
     /// (when the parent has changed to a different case) is a no-op.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBinding;
+    ///
+    /// #[derive(Clone, Debug, PartialEq)]
+    /// enum LoadState {
+    ///     Idle,
+    ///     Loaded(String),
+    /// }
+    ///
+    /// let binding = UIBinding::new(LoadState::Loaded("data".into()));
+    /// let loaded = binding.case_project(
+    ///     |s| match s {
+    ///         LoadState::Loaded(v) => Some(v.clone()),
+    ///         _ => None,
+    ///     },
+    ///     LoadState::Loaded,
+    /// );
+    ///
+    /// assert_eq!(loaded.get(), Some("data".into()));
+    ///
+    /// // Write through the case projection
+    /// loaded.set(Some("updated".into()));
+    /// assert_eq!(binding.get(), LoadState::Loaded("updated".into()));
+    ///
+    /// // Switch to a different case -- projection now reads None
+    /// binding.set(LoadState::Idle);
+    /// assert_eq!(loaded.get(), None);
+    ///
+    /// // Writing through a stale projection is a no-op
+    /// loaded.set(Some("ignored".into()));
+    /// assert_eq!(binding.get(), LoadState::Idle);
+    /// ```
     pub fn case_project<Case: Clone + 'static>(
         &self,
         extract: impl Fn(&Value) -> Option<Case> + 'static,
@@ -330,7 +548,34 @@ impl<Value: Clone + 'static> UIBinding<Option<Value>> {
     ///
     /// Returns `None` if the current value is `None`.
     /// Returns a `UIBinding<Value>` that caches the last non-None value as fallback
-    /// when the parent becomes None.
+    /// when the parent becomes `None`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBinding;
+    ///
+    /// let binding = UIBinding::new(Some(42));
+    /// let inner = binding.unwrap().expect("value is Some");
+    /// assert_eq!(inner.get(), 42);
+    ///
+    /// // Write through the unwrapped binding
+    /// inner.set(99);
+    /// assert_eq!(binding.get(), Some(99));
+    ///
+    /// // When parent becomes None, the unwrapped binding returns its cached value
+    /// binding.set(None);
+    /// assert_eq!(inner.get(), 99);
+    /// ```
+    ///
+    /// Returns `None` when the binding holds `None`:
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBinding;
+    ///
+    /// let binding = UIBinding::new(None::<i32>);
+    /// assert!(binding.unwrap().is_none());
+    /// ```
     pub fn unwrap(&self) -> Option<UIBinding<Value>> {
         let current = self.location.get();
         current.as_ref()?;
@@ -348,6 +593,29 @@ impl<Value: Clone + 'static> UIBinding<Option<Value>> {
     ///
     /// Returns a `UIBinding<Option<Case>>` that is `Some` when the parent is
     /// `Some(enum_value)` and the enum value matches the case.
+    ///
+    /// **Not yet implemented** -- currently panics with `todo!()`.
+    /// For now, use [`unwrap`](UIBinding::unwrap) followed by
+    /// [`case_project`](UIBinding::case_project) to achieve the same result.
+    ///
+    /// # Examples
+    ///
+    /// Workaround using `unwrap` + `case_project`:
+    ///
+    /// ```rust
+    /// use swift_navigation::UIBinding;
+    ///
+    /// #[derive(Clone, Debug, PartialEq)]
+    /// enum Status { Ok(i32), Err }
+    ///
+    /// let binding = UIBinding::new(Some(Status::Ok(1)));
+    /// let unwrapped = binding.unwrap().expect("is Some");
+    /// let ok = unwrapped.case_project(
+    ///     |s| match s { Status::Ok(n) => Some(*n), _ => None },
+    ///     Status::Ok,
+    /// );
+    /// assert_eq!(ok.get(), Some(1));
+    /// ```
     pub fn optional_case_project<Case: Clone + 'static, Enum: Clone + 'static>(
         &self,
         extract: impl Fn(&Enum) -> Option<Case> + 'static,
@@ -364,6 +632,15 @@ impl<Value: Clone + 'static> UIBinding<Option<Value>> {
     }
 }
 
+/// # Examples
+///
+/// ```rust
+/// use swift_navigation::UIBinding;
+///
+/// let binding = UIBinding::new(vec![1, 2]);
+/// let debug_str = format!("{:?}", binding);
+/// assert!(debug_str.contains("[1, 2]"));
+/// ```
 impl<Value: Clone + fmt::Debug + 'static> fmt::Debug for UIBinding<Value> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("UIBinding")

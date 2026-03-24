@@ -39,6 +39,34 @@ use crate::text_state::TextState;
 /// A data type describing the state of an alert.
 ///
 /// The `Action` generic is the type of actions that can be sent from tapping a button.
+///
+/// # Examples
+///
+/// ```
+/// use swift_navigation::{AlertState, ButtonState, ButtonRole, TextState};
+///
+/// // Create an alert with a title, message, and two buttons
+/// let alert = AlertState::new(
+///     TextState::new("Delete Item?"),
+///     vec![
+///         ButtonState::send(
+///             Some(ButtonRole::Destructive),
+///             Some(true),
+///             TextState::new("Delete"),
+///         ),
+///         ButtonState::send(
+///             Some(ButtonRole::Cancel),
+///             None,
+///             TextState::new("Cancel"),
+///         ),
+///     ],
+///     Some(TextState::new("This action cannot be undone.")),
+/// );
+///
+/// assert_eq!(alert.title, TextState::new("Delete Item?"));
+/// assert_eq!(alert.buttons.len(), 2);
+/// assert!(alert.message.is_some());
+/// ```
 #[derive(Debug, Clone)]
 pub struct AlertState<Action> {
     /// Unique identifier (ignored in equality/hash).
@@ -53,6 +81,23 @@ pub struct AlertState<Action> {
 
 impl<Action> AlertState<Action> {
     /// Create a new alert state.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use swift_navigation::{AlertState, ButtonState, ButtonRole, TextState};
+    ///
+    /// // Simple alert with no message and one OK button
+    /// let alert = AlertState::new(
+    ///     TextState::new("Success"),
+    ///     vec![ButtonState::send(None, None::<()>, TextState::new("OK"))],
+    ///     None,
+    /// );
+    ///
+    /// assert_eq!(alert.title, TextState::new("Success"));
+    /// assert!(alert.message.is_none());
+    /// assert_eq!(alert.buttons.len(), 1);
+    /// ```
     pub fn new(
         title: TextState,
         buttons: Vec<ButtonState<Action>>,
@@ -67,6 +112,35 @@ impl<Action> AlertState<Action> {
     }
 
     /// Transform the action type across all buttons.
+    ///
+    /// Maps every button's action from type `Action` to type `B`.
+    /// The title, message, and id are preserved.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use swift_navigation::{AlertState, ButtonState, ButtonRole, TextState};
+    ///
+    /// // An alert whose buttons send i32 actions
+    /// let alert = AlertState::new(
+    ///     TextState::new("Confirm?"),
+    ///     vec![
+    ///         ButtonState::send(Some(ButtonRole::Destructive), Some(1_i32), TextState::new("Yes")),
+    ///         ButtonState::send(Some(ButtonRole::Cancel), Some(0_i32), TextState::new("No")),
+    ///     ],
+    ///     None,
+    /// );
+    ///
+    /// // Map to String actions
+    /// let mapped = alert.map(|n| format!("action_{n}"));
+    ///
+    /// mapped.buttons[0].with_action(|action| {
+    ///     assert_eq!(action, Some(&"action_1".to_string()));
+    /// });
+    /// mapped.buttons[1].with_action(|action| {
+    ///     assert_eq!(action, Some(&"action_0".to_string()));
+    /// });
+    /// ```
     pub fn map<B>(self, f: impl Fn(Action) -> B) -> AlertState<B> {
         AlertState {
             id: self.id,
